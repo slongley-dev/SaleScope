@@ -1,0 +1,23 @@
+name: Ошибка
+description: Сообщить о проблеме в SaleScope
+title: "Ошибка: "
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Версия SaleScope и версия Android
+      placeholder: "SaleScope 0.1.0, Android 16"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Как воспроизвести
+      description: Укажите действия, ожидаемый результат и что произошло фактически. Если проблема относится к каталогу, укажите сеть и город без личного адреса.
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Дополнительные материалы
+      description: Перед публикацией удалите с изображений и из журналов координаты, личные данные, токены и пароли.
