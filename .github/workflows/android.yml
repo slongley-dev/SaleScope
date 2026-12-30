@@ -5,6 +5,12 @@ on:
     branches: ['**']
     tags: ['v*']
   pull_request:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Существующий тег выпуска, например v0.1.0
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -12,10 +18,20 @@ permissions:
 jobs:
   verify:
     name: Сборка, тесты и lint
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    outputs:
+      source_commit: ${{ steps.source.outputs.commit }}
     steps:
+      - name: Проверить тег ручного запуска
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
       - uses: actions/checkout@v6
+        id: source
         with:
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
           persist-credentials: false
       - uses: actions/setup-java@v5
         with:
@@ -24,7 +40,10 @@ jobs:
           cache: gradle
           cache-dependency-path: android/**/*.gradle*
       - name: Подготовка Android SDK
-        run: sdkmanager 'platforms;android-37.1' 'build-tools;36.0.0'
+        run: |
+          if [[ ! -f "$ANDROID_HOME/platforms/android-37.1/android.jar" || ! -x "$ANDROID_HOME/build-tools/36.0.0/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.1' 'build-tools;36.0.0'
+          fi
       - name: Сборка, unit-тесты и Android Lint
         working-directory: android
         run: ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
@@ -33,12 +52,13 @@ jobs:
 
   release:
     name: Подписанный комплект выпуска
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
     needs: verify
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: ${{ needs.verify.outputs.source_commit }}
           persist-credentials: false
       - uses: actions/setup-java@v5
         with:
@@ -47,9 +67,13 @@ jobs:
           cache: gradle
           cache-dependency-path: android/**/*.gradle*
       - name: Подготовка Android SDK
-        run: sdkmanager 'platforms;android-37.1' 'build-tools;36.0.0'
+        run: |
+          if [[ ! -f "$ANDROID_HOME/platforms/android-37.1/android.jar" || ! -x "$ANDROID_HOME/build-tools/36.0.0/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.1' 'build-tools;36.0.0'
+          fi
       - name: Подпись и проверка APK
         env:
+          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
           KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           SALESCOPE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           SALESCOPE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
@@ -62,10 +86,10 @@ jobs:
           : "${SALESCOPE_KEY_ALIAS:?Добавьте RELEASE_KEY_ALIAS}"
           : "${SALESCOPE_KEY_PASSWORD:?Добавьте RELEASE_KEY_PASSWORD}"
           : "${RELEASE_CERT_SHA256:?Добавьте RELEASE_CERT_SHA256}"
-          [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           expected_cert=${RELEASE_CERT_SHA256//:/}
           [[ "$expected_cert" =~ ^[[:xdigit:]]{64}$ ]]
-          version=${GITHUB_REF_NAME#v}
+          version=${RELEASE_TAG#v}
           umask 077
           export SALESCOPE_KEYSTORE
           SALESCOPE_KEYSTORE=$(mktemp "$RUNNER_TEMP/salescope.XXXXXX")
@@ -89,7 +113,7 @@ jobs:
       - name: Сохранить комплект для GitHub Releases
         uses: actions/upload-artifact@v7
         with:
-          name: SaleScope-${{ github.ref_name }}
+          name: SaleScope-${{ inputs.release_tag || github.ref_name }}
           path: |
             dist/*.apk
             dist/*.sha256
