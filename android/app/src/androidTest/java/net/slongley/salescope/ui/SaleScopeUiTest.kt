@@ -51,7 +51,7 @@ class SaleScopeUiTest {
         compose.setContent {
             MaterialTheme {
                 CatalogScreen(CatalogState(), CategoryState(), retailer, false, { opened = true },
-                    {}, {}, {}, {}, {}, {}, {}, {})
+                    {}, {}, {}, {}, {}, {}, {})
             }
         }
         compose.onNodeWithText("Выбрать магазин").performClick()
@@ -77,11 +77,11 @@ class SaleScopeUiTest {
         compose.runOnIdle { assertEquals(store, selected) }
     }
 
-    @Test fun catalogSearchCategoryAndStockFilterRetainSort() {
+    @Test fun catalogSearchAndCategoryRetainSortWithStockFilterEnabled() {
         var selected = CatalogQuery(store)
+        var hide by mutableStateOf(false)
         compose.setContent {
             var query by remember { mutableStateOf(selected) }
-            var hide by remember { mutableStateOf(false) }
             MaterialTheme {
                 CatalogScreen(
                     CatalogState(query, listOf(product, product.copy(listingId = "2", name = "Кефир", availability = Availability.UNAVAILABLE)), total = 2),
@@ -90,7 +90,7 @@ class SaleScopeUiTest {
                     hide, {}, { query = query.copy(term = it); selected = query },
                     { query = query.copy(sort = it); selected = query },
                     { query = query.copy(category = it); selected = query },
-                    {}, { hide = it }, {}, {}, {},
+                    {}, {}, {}, {},
                 )
             }
         }
@@ -100,7 +100,7 @@ class SaleScopeUiTest {
         compose.onNodeWithText("Категория").performClick()
         compose.onNodeWithText("Молочный прилавок").performClick()
         compose.onNodeWithText("Молоко").performClick()
-        compose.onNodeWithText("Скрыть отсутствующие").performClick()
+        compose.runOnIdle { hide = true }
         compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText(product.name))
         compose.onNodeWithText(product.name).assertIsDisplayed()
         compose.onNodeWithText("Кефир").assertDoesNotExist()
@@ -121,7 +121,7 @@ class SaleScopeUiTest {
                     ), 0), loading = false), onRetry = {})
                 } else {
                     CatalogScreen(CatalogState(CatalogQuery(store), listOf(product), total = 1),
-                        CategoryState(), retailer, false, {}, {}, {}, {}, {}, {}, {}, {}, { selected = true })
+                        CategoryState(), retailer, false, {}, {}, {}, {}, {}, {}, {}, { selected = true })
                 }
             }
         }
@@ -137,6 +137,7 @@ class SaleScopeUiTest {
         compose.setContent {
             var theme by remember { mutableStateOf(ThemeMode.SYSTEM) }
             var dynamic by remember { mutableStateOf(true) }
+            var hideUnavailable by remember { mutableStateOf(false) }
             var updates by remember { mutableStateOf(UpdatePreferences()) }
             MaterialTheme {
                 SettingsScreen(
@@ -146,6 +147,8 @@ class SaleScopeUiTest {
                     onAutomaticUpdates = { updates = updates.copy(automatic = it) },
                     onCheck = { checked = true },
                     onShowRelease = {},
+                    hideUnavailable = hideUnavailable,
+                    onHideUnavailable = { hideUnavailable = it },
                 )
             }
         }
@@ -154,6 +157,8 @@ class SaleScopeUiTest {
         fun scrollTo(text: String) {
             compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText(text))
         }
+        scrollTo("Скрывать товары не в наличии")
+        compose.onNodeWithText("Скрывать товары не в наличии").assertIsOff().performClick().assertIsOn()
         scrollTo("Проверять автоматически")
         compose.onNodeWithText("Проверять автоматически").assertIsOn().performClick().assertIsOff()
         scrollTo("Проверить обновления")
