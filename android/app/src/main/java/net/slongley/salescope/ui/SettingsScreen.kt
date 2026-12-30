@@ -51,6 +51,8 @@ internal fun SettingsScreen(
     onAutomaticUpdates: (Boolean) -> Unit,
     onCheck: () -> Unit,
     onShowRelease: () -> Unit,
+    hideUnavailable: Boolean,
+    onHideUnavailable: (Boolean) -> Unit,
 ) {
     val links = LocalUriHandler.current
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -74,6 +76,10 @@ internal fun SettingsScreen(
             }
             SettingSwitch("Динамические цвета", dynamicColors, onDynamicColors)
             if (android.os.Build.VERSION.SDK_INT < 31) Text("Цвета обоев поддерживаются с Android 12.")
+
+            HorizontalDivider()
+            Text("Каталог", style = MaterialTheme.typography.titleLarge)
+            SettingSwitch("Скрывать товары не в наличии", hideUnavailable, onHideUnavailable)
 
             HorizontalDivider()
             Text("Обновления", style = MaterialTheme.typography.titleLarge)

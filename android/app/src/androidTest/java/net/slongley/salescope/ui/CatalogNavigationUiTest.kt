@@ -1,6 +1,9 @@
 package net.slongley.salescope.ui
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
@@ -18,6 +21,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -56,14 +61,35 @@ class CatalogNavigationUiTest {
         val products = (1..36).map {
             ProductDto(id = it.toString(), storeCode = store.code, name = "Лимонад №$it", price = 9999, quantity = 7)
         }
+        val connected = AtomicBoolean(false)
         val model = SaleViewModel(
-            CatalogRepository(listOf(MagnitProvider(fixtureApi(store, products))), database.cache()), settings, FavoritesRepository(database.favorites()),
+            CatalogRepository(listOf(MagnitProvider(fixtureApi(store, products, connected))), database.cache()),
+            settings, FavoritesRepository(database.favorites()),
         )
         val target = "Лимонад №28"
+        var online by mutableStateOf(false)
         try {
-            compose.setContent { MaterialTheme { SaleApp(model) {} } }
+            compose.setContent { MaterialTheme { SaleApp(model, online) {} } }
+            compose.waitUntil(20_000) { model.ready.value }
+            compose.onNodeWithText("Нет интернета").assertIsDisplayed()
+            compose.onNodeWithText("Настройки сети").assertIsDisplayed()
+            compose.onNodeWithText("Избранное").performClick()
+            compose.onNodeWithText("Поиск по избранному").assertIsDisplayed()
+            compose.onNodeWithText("Каталог").performClick()
+            compose.runOnIdle { online = true }
+            compose.onNodeWithText("Выбрать магазин").assertIsDisplayed()
+            compose.runOnIdle { online = false }
             compose.runOnIdle { model.selectStore(store) }
+            compose.waitUntil(20_000) { model.catalog.value.error != null }
+            compose.runOnIdle {
+                connected.set(true)
+                online = true
+            }
             compose.waitUntil(20_000) { model.catalog.value.products.size == 36 }
+            compose.runOnIdle { online = false }
+            val updatedAt = requireNotNull(model.catalog.value.updatedAt)
+            compose.onNodeWithText("Нет интернета. Данные на ${updateTime(updatedAt)}").assertIsDisplayed()
+            compose.runOnIdle { online = true }
             compose.onNodeWithText("Магазин").performClick()
             compose.waitUntil(20_000) { model.picker.value.stores.size == 1 }
             compose.onNodeWithText("Магазины в вашем городе").assertIsDisplayed()
@@ -108,9 +134,11 @@ class CatalogNavigationUiTest {
         }
     }
 
-    private fun fixtureApi(store: Store, products: List<ProductDto>): MagnitApi = object : MagnitApi {
-        override suspend fun catalog(request: GoodsRequest) =
-            GoodsResponse(products, GoodsPageDto(0, false, null, products.size))
+    private fun fixtureApi(store: Store, products: List<ProductDto>, connected: AtomicBoolean): MagnitApi = object : MagnitApi {
+        override suspend fun catalog(request: GoodsRequest): GoodsResponse {
+            if (!connected.get()) throw IOException("Offline")
+            return GoodsResponse(products, GoodsPageDto(0, false, null, products.size))
+        }
 
         override suspend fun product(product: String, store: String, storeType: String, cityId: String, catalogType: String) =
             products.single { it.id == product }

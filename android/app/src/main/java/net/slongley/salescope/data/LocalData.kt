@@ -168,6 +168,7 @@ internal data class Settings(
     val picker: SavedPicker = SavedPicker(),
     val dynamicColors: Boolean = true,
     val updates: UpdatePreferences = UpdatePreferences(),
+    val hideUnavailable: Boolean = false,
 )
 
 internal class SettingsRepository(private val data: DataStore<Preferences>) {
@@ -176,6 +177,7 @@ internal class SettingsRepository(private val data: DataStore<Preferences>) {
     private val activeKey = stringPreferencesKey("retailer")
     private val themeKey = stringPreferencesKey("theme")
     private val dynamicColorsKey = booleanPreferencesKey("dynamic_colors")
+    private val hideUnavailableKey = booleanPreferencesKey("hide_unavailable")
     private val automaticUpdatesKey = booleanPreferencesKey("update_automatic")
     private val updateAttemptKey = longPreferencesKey("update_attempt")
     private val updateSuccessKey = longPreferencesKey("update_success")
@@ -203,6 +205,7 @@ internal class SettingsRepository(private val data: DataStore<Preferences>) {
                 prefs[automaticUpdatesKey] ?: true, prefs[updateAttemptKey],
                 prefs[updateSuccessKey], prefs[skippedVersionKey],
             ),
+            hideUnavailable = prefs[hideUnavailableKey] ?: false,
         )
     }
 
@@ -227,6 +230,10 @@ internal class SettingsRepository(private val data: DataStore<Preferences>) {
 
     suspend fun setDynamicColors(enabled: Boolean) {
         data.edit { it[dynamicColorsKey] = enabled }
+    }
+
+    suspend fun setHideUnavailable(enabled: Boolean) {
+        data.edit { it[hideUnavailableKey] = enabled }
     }
 
     suspend fun setAutomaticUpdates(enabled: Boolean) {

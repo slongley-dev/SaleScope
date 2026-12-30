@@ -9,7 +9,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -84,13 +83,13 @@ internal fun CatalogScreen(
     onSort: (Sort) -> Unit,
     onCategory: (String?) -> Unit,
     onCategories: () -> Unit,
-    onHideUnavailable: (Boolean) -> Unit,
     onRefresh: () -> Unit,
     onMore: () -> Unit,
     onProduct: (Product) -> Unit,
     grid: LazyGridState = rememberLazyGridState(),
     favoriteIds: Set<String> = emptySet(),
     onFavorite: ((Product) -> Unit)? = null,
+    online: Boolean = true,
 ) {
     val query = state.query
     if (query == null) {
@@ -112,8 +111,8 @@ internal fun CatalogScreen(
     var sortOpen by rememberSaveable { mutableStateOf(false) }
     var categoriesOpen by rememberSaveable { mutableStateOf(false) }
     val products = visibleProducts(state.products, hideUnavailable)
-    LaunchedEffect(grid, products.size, state.next, state.loading, state.error, state.fromCache) {
-        if (!state.loading && !state.fromCache && state.error == null && state.next != null) {
+    LaunchedEffect(grid, products.size, state.next, state.loading, state.error, state.fromCache, online) {
+        if (online && !state.loading && !state.fromCache && state.error == null && state.next != null) {
             snapshotFlow { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }.collect { index ->
                 if (index >= 1 && products.isNotEmpty() && index >= products.size - 2) onMore()
             }
@@ -129,6 +128,9 @@ internal fun CatalogScreen(
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (!online) state.updatedAt?.let { time ->
+                    MessagePanel("Нет интернета. Данные на ${updateTime(time)}")
+                }
                 Surface(
                     modifier = Modifier.semantics { contentDescription = "Сменить магазин" },
                     color = MaterialTheme.colorScheme.primaryContainer,
@@ -193,13 +195,9 @@ internal fun CatalogScreen(
                         onCategories()
                     }
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (query.category != null) {
-                        FilterChip(selected = true, onClick = { onCategory(null) },
-                            label = { Text("Сбросить категорию") })
-                    }
-                    FilterChip(selected = hideUnavailable, onClick = { onHideUnavailable(!hideUnavailable) },
-                        label = { Text("Скрыть отсутствующие") })
+                if (query.category != null) {
+                    FilterChip(selected = true, onClick = { onCategory(null) },
+                        label = { Text("Сбросить категорию") })
                 }
                 if (state.updatedAt != null) {
                     val total = state.total
@@ -213,7 +211,7 @@ internal fun CatalogScreen(
                     }
                     Text(text, style = MaterialTheme.typography.bodyMedium)
                 }
-                state.updatedAt?.let { time ->
+                if (online) state.updatedAt?.let { time ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             "${if (state.fromCache) "Кэш от" else "Обновлено"} ${updateTime(time)}",
@@ -238,6 +236,7 @@ internal fun CatalogScreen(
         }
         item(span = { GridItemSpan(maxLineSpan) }) {
             when {
+                !online -> if (products.isEmpty()) MessagePanel("Среди сохранённых нет подходящих товаров")
                 state.error != null -> MessagePanel(state.error, "Повторить") {
                     if (state.next != null && !state.fromCache) onMore()
                     else onRefresh()

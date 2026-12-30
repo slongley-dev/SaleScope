@@ -90,6 +90,8 @@ internal class SaleViewModel(
     val theme = _theme.asStateFlow()
     private val _dynamicColors = MutableStateFlow(true)
     val dynamicColors = _dynamicColors.asStateFlow()
+    private val _hideUnavailable = MutableStateFlow(false)
+    val hideUnavailable = _hideUnavailable.asStateFlow()
     private val _catalog = MutableStateFlow(CatalogState())
     val catalog = _catalog.asStateFlow()
     private val _categories = MutableStateFlow(CategoryState())
@@ -116,6 +118,7 @@ internal class SaleViewModel(
             settings.settings.collect { saved ->
                 _theme.value = saved.theme
                 _dynamicColors.value = saved.dynamicColors
+                _hideUnavailable.value = saved.hideUnavailable
                 val active = retailers.firstOrNull { it.id == saved.retailer } ?: retailers.first()
                 savedPicker = if (active.id == saved.retailer) saved.picker else SavedPicker()
                 val changed = active != _retailer.value
@@ -157,6 +160,14 @@ internal class SaleViewModel(
         viewModelScope.launch {
             attempt({ _notice.value = "Не удалось сохранить настройку оформления" }) {
                 settings.setDynamicColors(enabled)
+            }
+        }
+    }
+
+    fun setHideUnavailable(enabled: Boolean) {
+        viewModelScope.launch {
+            attempt({ _notice.value = "Не удалось сохранить настройку каталога" }) {
+                settings.setHideUnavailable(enabled)
             }
         }
     }

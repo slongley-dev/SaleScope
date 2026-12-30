@@ -4,9 +4,14 @@ import android.Manifest
 import android.app.Activity
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.LocationManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -65,6 +70,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.room.Room
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -110,9 +119,13 @@ internal class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val connectivity = requireNotNull(getSystemService(ConnectivityManager::class.java))
+        val internet = connectivity.internetChanges()
         setContent {
+            val online by internet.collectAsStateWithLifecycle(initialValue = connectivity.hasInternet())
             val theme by model.theme.collectAsStateWithLifecycle()
             val dynamicColors by model.dynamicColors.collectAsStateWithLifecycle()
+            val hideUnavailable by model.hideUnavailable.collectAsStateWithLifecycle()
             val updateState by updates.state.collectAsStateWithLifecycle()
             val updatePreferences by updates.preferences.collectAsStateWithLifecycle()
             val installer = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -144,11 +157,13 @@ internal class MainActivity : ComponentActivity() {
                     background = Color(0xFFF9FAF1), surface = Color(0xFFF9FAF1))
             }
             MaterialTheme(colorScheme = scheme) {
-                SaleApp(model) {
+                SaleApp(model, online) {
                     SettingsScreen(
                         theme, dynamicColors, updatePreferences, updateState,
                         onTheme = model::setTheme,
                         onDynamicColors = model::setDynamicColors,
+                        hideUnavailable = hideUnavailable,
+                        onHideUnavailable = model::setHideUnavailable,
                         onAutomaticUpdates = { updates.setAutomatic(it) },
                         onCheck = { updates.check() },
                         onShowRelease = updates::showRelease,
@@ -173,7 +188,7 @@ private enum class Screen { LOADING, CATALOG, FAVORITES, PICKER, PRODUCT, SETTIN
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SaleApp(model: SaleViewModel, settingsContent: @Composable () -> Unit) {
+internal fun SaleApp(model: SaleViewModel, online: Boolean = true, settingsContent: @Composable () -> Unit) {
     val ready by model.ready.collectAsStateWithLifecycle()
     val retailer by model.retailer.collectAsStateWithLifecycle()
     val catalog by model.catalog.collectAsStateWithLifecycle()
@@ -204,8 +219,13 @@ internal fun SaleApp(model: SaleViewModel, settingsContent: @Composable () -> Un
     }
     var picking by rememberSaveable { mutableStateOf(false) }
     var settings by rememberSaveable { mutableStateOf(false) }
-    var hideUnavailable by rememberSaveable { mutableStateOf(false) }
+    val hideUnavailable by model.hideUnavailable.collectAsStateWithLifecycle()
+    var wasOffline by rememberSaveable { mutableStateOf(false) }
+    val catalogUnavailable = !online && catalog.updatedAt == null
     val context = LocalContext.current
+    val openNetworkSettings = {
+        context.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
+    }
     val snackbars = remember { SnackbarHostState() }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         if (context.canLocate()) model.locating()
@@ -244,6 +264,10 @@ internal fun SaleApp(model: SaleViewModel, settingsContent: @Composable () -> Un
     LaunchedEffect(retailer.id, catalogStore) {
         catalogGrid.requestScrollToItem(0)
     }
+    LaunchedEffect(online) {
+        if (online && wasOffline && (catalog.loading || catalog.error != null)) model.refresh()
+        wasOffline = !online
+    }
     LaunchedEffect(notice) {
         notice?.let { snackbars.showSnackbar(it); model.clearNotice() }
     }
@@ -252,7 +276,7 @@ internal fun SaleApp(model: SaleViewModel, settingsContent: @Composable () -> Un
 
     Scaffold(
         floatingActionButton = {
-            AnimatedVisibility(visible = screen == Screen.CATALOG && catalogScrolled) {
+            AnimatedVisibility(visible = screen == Screen.CATALOG && !catalogUnavailable && catalogScrolled) {
                 SmallFloatingActionButton(
                     onClick = openCatalogTop,
                     modifier = Modifier.semantics { contentDescription = "Наверх" },
@@ -304,7 +328,7 @@ internal fun SaleApp(model: SaleViewModel, settingsContent: @Composable () -> Un
                 Screen.LOADING -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
-                Screen.CATALOG -> CatalogScreen(
+                Screen.CATALOG -> if (catalogUnavailable) OfflineScreen(openNetworkSettings) else CatalogScreen(
                     state = catalog,
                     categories = categories,
                     retailer = retailer,
@@ -323,7 +347,7 @@ internal fun SaleApp(model: SaleViewModel, settingsContent: @Composable () -> Un
                         model.category(it)
                     },
                     onCategories = model::loadCategories,
-                    onHideUnavailable = { hideUnavailable = it },
+                    online = online,
                     onRefresh = model::refresh,
                     onMore = model::loadMore,
                     onProduct = model::openDetail,
@@ -340,7 +364,9 @@ internal fun SaleApp(model: SaleViewModel, settingsContent: @Composable () -> Un
                     onProduct = model::openFavorite,
                     onFavorite = model::toggleFavorite,
                 )
-                Screen.PICKER -> StorePicker(
+                Screen.PICKER -> if (!online && picker.cities.isEmpty() && picker.stores.isEmpty()) {
+                    OfflineScreen(openNetworkSettings)
+                } else StorePicker(
                     state = picker,
                     retailer = retailer,
                     retailers = model.retailers,
@@ -378,6 +404,24 @@ internal fun SaleApp(model: SaleViewModel, settingsContent: @Composable () -> Un
         }
     }
 }
+
+private fun ConnectivityManager.hasInternet() =
+    getNetworkCapabilities(activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+
+private fun ConnectivityManager.internetChanges() = callbackFlow {
+    val callback = object : ConnectivityManager.NetworkCallback() {
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+            trySend(Unit)
+        }
+
+        override fun onLost(network: Network) {
+            trySend(Unit)
+        }
+    }
+    registerDefaultNetworkCallback(callback)
+    trySend(Unit)
+    awaitClose { unregisterNetworkCallback(callback) }
+}.conflate().map { hasInternet() }
 
 private fun Context.canLocate() = listOf(
     Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION,

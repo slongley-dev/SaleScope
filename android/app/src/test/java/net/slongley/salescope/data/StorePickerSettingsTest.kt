@@ -86,20 +86,23 @@ class StorePickerSettingsTest {
         }
     }
 
-    @Test fun updateSettingsAndLastSuccessfulCheckSurviveReopen() = runBlocking {
+    @Test fun appearanceCatalogAndUpdateSettingsSurviveReopen() = runBlocking {
         val file = File(folder.root, "updates.preferences_pb")
         val today = 1_767_000_000_000L
         val day = 86_400_000L
         usingSettings(file) { settings ->
+            assertFalse(settings.settings.first().hideUnavailable)
             assertTrue(settings.markUpdateAttempt(today, automatic = true))
             settings.markUpdateSuccess(today + 500)
             settings.skipUpdate("0.2.0")
             settings.setDynamicColors(false)
             settings.setTheme(ThemeMode.LIGHT)
+            settings.setHideUnavailable(true)
         }
         usingSettings(file) { settings ->
             val saved = settings.settings.first()
             assertFalse(saved.dynamicColors)
+            assertTrue(saved.hideUnavailable)
             assertEquals(ThemeMode.LIGHT, saved.theme)
             assertTrue(saved.updates.automatic)
             assertEquals(today + 500, saved.updates.lastSuccess)
