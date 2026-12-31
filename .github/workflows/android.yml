@@ -54,6 +54,8 @@ jobs:
     name: Подписанный комплект выпуска
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
     needs: verify
+    permissions:
+      contents: write
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
@@ -118,3 +120,17 @@ jobs:
             dist/*.apk
             dist/*.sha256
           if-no-files-found: error
+      - name: Создать или обновить GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          version=${RELEASE_TAG#v}
+          awk -v hdr="## $version" '$0 == hdr {f=1; next} /^## /{f=0} f' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          [[ -s "$RUNNER_TEMP/notes.md" ]] || { echo "В CHANGELOG.md нет секции ## $version"; exit 1; }
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release edit "$RELEASE_TAG" --title "SaleScope $version" --notes-file "$RUNNER_TEMP/notes.md"
+          else
+            gh release create "$RELEASE_TAG" dist/* --title "SaleScope $version" --notes-file "$RUNNER_TEMP/notes.md"
+          fi
