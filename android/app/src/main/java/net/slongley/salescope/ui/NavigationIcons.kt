@@ -50,3 +50,28 @@ internal fun CatalogIcon(filled: Boolean) {
         }
     }
 }
+
+@Composable
+internal fun StoreIcon() {
+    val color = LocalContentColor.current
+    Canvas(Modifier.size(20.dp)) {
+        scale(size.width / 24f, size.height / 24f, pivot = Offset.Zero) {
+            val outline = Path().apply {
+                moveTo(4f, 10f)
+                lineTo(6f, 4f)
+                lineTo(18f, 4f)
+                lineTo(20f, 10f)
+                close()
+                moveTo(5f, 10f)
+                lineTo(5f, 20f)
+                lineTo(19f, 20f)
+                lineTo(19f, 10f)
+                moveTo(10f, 20f)
+                lineTo(10f, 14f)
+                lineTo(14f, 14f)
+                lineTo(14f, 20f)
+            }
+            drawPath(outline, color, style = Stroke(1.7f, join = StrokeJoin.Round))
+        }
+    }
+}

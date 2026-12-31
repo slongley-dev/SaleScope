@@ -33,6 +33,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -43,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -96,8 +98,8 @@ internal fun OfflineScreen(onNetworkSettings: () -> Unit) {
 @Composable
 internal fun StorePicker(
     state: PickerState,
-    retailer: Retailer,
-    retailers: List<Retailer> = listOf(retailer),
+    retailer: Retailer?,
+    retailers: List<Retailer>,
     onRetailer: (RetailerId) -> Unit = {},
     onSearch: (String) -> Unit,
     onCity: (City) -> Unit,
@@ -106,6 +108,7 @@ internal fun StorePicker(
     onMore: () -> Unit,
     onRetry: () -> Unit,
     onStore: (Store) -> Unit,
+    onFavoriteStores: () -> Unit,
 ) {
     val showNearby = state.nearby != null || state.rememberedNearby.isNotEmpty()
     val stores = remember(state.nearby, state.stores) {
@@ -116,15 +119,30 @@ internal fun StorePicker(
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (retailers.size > 1) {
-                        Column {
-                            retailers.forEach { option ->
-                                FilterChip(
-                                    selected = option.id == retailer.id,
-                                    onClick = { onRetailer(option.id) },
-                                    label = { Text(option.name) },
-                                )
-                            }
+                    Text("Торговая сеть", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        retailers.forEach { option ->
+                            FilterChip(
+                                selected = option.id == retailer?.id,
+                                onClick = { onRetailer(option.id) },
+                                label = { Text(option.name) },
+                            )
+                        }
+                    }
+                    OutlinedButton(onClick = onFavoriteStores, modifier = Modifier.fillMaxWidth()) {
+                        Text("Избранные магазины")
+                    }
+                    if (retailer == null) return@Column
+                    if (retailer.storeSearch) {
+                        FilledTonalButton(onClick = onReset, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (retailer.citySearch) "Поиск по городу" else "Поиск по адресу")
+                        }
+                    }
+                    if (retailer.nearbySearch) {
+                        FilledTonalButton(
+                            onClick = onLocate, enabled = !state.locating, modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(if (state.locating) "Определяем геопозицию…" else "Поиск по геолокации")
                         }
                     }
                     when {
@@ -132,22 +150,13 @@ internal fun StorePicker(
                             Text(state.city.name.ifBlank { "Магазины в вашем городе" },
                                 style = MaterialTheme.typography.headlineSmall)
                             state.city.region?.let { Text(it) }
-                            TextButton(onClick = onReset) { Text("Другой город") }
                         }
                         showNearby -> {
                             Text(if (state.nearby != null) "Магазины рядом" else "Недавние магазины рядом",
                                 style = MaterialTheme.typography.headlineSmall)
-                            TextButton(onClick = onReset) { Text(if (retailer.citySearch) "Поиск по городу" else "Поиск по адресу") }
                         }
                     }
-                    if (retailer.nearbySearch) FilledTonalButton(onClick = onLocate, enabled = !state.locating) {
-                        Text(when {
-                            state.locating -> "Определяем геопозицию…"
-                            showNearby -> "Обновить геопозицию"
-                            else -> "Найти рядом"
-                        })
-                    }
-                    OutlinedTextField(
+                    if (retailer.storeSearch && (state.manual || state.city != null || showNearby)) OutlinedTextField(
                         value = state.term,
                         onValueChange = onSearch,
                         label = { Text(if (state.city != null || showNearby || !retailer.citySearch) "Улица или адрес" else "Название города") },
@@ -159,6 +168,11 @@ internal fun StorePicker(
                     )
                 }
             }
+            if (state.locating || state.loading) item {
+                ProgressRow(Modifier.semantics {
+                    contentDescription = if (state.locating) "Определяем геопозицию" else "Ищем города и магазины"
+                })
+            }
             items(state.cities, key = City::id) { city ->
                 PickerCard(city.name, city.region) { onCity(city) }
             }
@@ -168,7 +182,7 @@ internal fun StorePicker(
             }
             item {
                 when {
-                    state.locating || state.loading -> ProgressRow()
+                    state.locating || state.loading -> Unit
                     state.error != null -> MessagePanel(
                         state.error,
                         if (state.searched && state.rememberedNearby.isEmpty()) "Повторить" else null,
@@ -176,9 +190,25 @@ internal fun StorePicker(
                     )
                     state.next != null -> Button(onClick = onMore) { Text("Показать ещё") }
                     state.searched && state.cities.isEmpty() && state.stores.isEmpty() -> MessagePanel(
-                        if (state.city != null || showNearby || !retailer.citySearch) "Магазины не найдены" else "Города не найдены",
+                        if (state.city != null || showNearby || retailer?.citySearch != true) "Магазины не найдены" else "Города не найдены",
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun FavoriteStoresScreen(
+    stores: List<Store>,
+    retailerNames: Map<RetailerId, String>,
+    onStore: (Store) -> Unit,
+) {
+    NarrowPage {
+        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (stores.isEmpty()) item { MessagePanel("Нет избранных магазинов") }
+            items(stores) { store ->
+                PickerCard(store.address, retailerNames[store.retailer]) { onStore(store) }
             }
         }
     }

@@ -11,6 +11,7 @@ internal data class Retailer(
     val categories: Boolean = false,
     val details: Boolean = false,
     val sorts: List<Sort> = emptyList(),
+    val storeSearch: Boolean = true,
 )
 
 internal interface RetailerProvider {

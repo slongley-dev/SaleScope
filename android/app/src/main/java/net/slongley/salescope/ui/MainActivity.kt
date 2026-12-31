@@ -24,6 +24,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularProgressIndicator
@@ -63,6 +65,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import net.slongley.salescope.domain.Store
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
 import android.os.CancellationSignal
@@ -77,6 +81,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
+import net.slongley.salescope.BuildConfig
 import net.slongley.salescope.R
 import net.slongley.salescope.data.CatalogRepository
 import net.slongley.salescope.data.FavoritesRepository
@@ -84,6 +89,9 @@ import net.slongley.salescope.data.SaleDatabase
 import net.slongley.salescope.data.SettingsRepository
 import net.slongley.salescope.data.migrateRetailers
 import net.slongley.salescope.data.provider.magnit.MagnitProvider
+import net.slongley.salescope.data.provider.pyaterochka.PyaterochkaProvider
+import net.slongley.salescope.data.provider.pyaterochka.PyaterochkaWebViewTransport
+import net.slongley.salescope.data.provider.pyaterochka.pyaterochkaApi
 import net.slongley.salescope.domain.Coordinates
 import net.slongley.salescope.domain.Favorite
 import net.slongley.salescope.domain.ThemeMode
@@ -100,8 +108,16 @@ internal class MainActivity : ComponentActivity() {
                 val context = applicationContext
                 val database = Room.databaseBuilder(context, SaleDatabase::class.java, "catalog.db")
                     .addMigrations(migrateRetailers).build()
+                val retailers = buildList {
+                    add(MagnitProvider())
+                    val url = BuildConfig.PYATEROCHKA_API_URL
+                    if (url.isNotEmpty()) {
+                        // WAF ServicePipe отвергает OkHttp-отпечаток, поэтому запросы ходят через WebView
+                        add(PyaterochkaProvider(pyaterochkaApi(url, webFetch = PyaterochkaWebViewTransport(context)::fetch)))
+                    }
+                }
                 SaleViewModel(
-                    CatalogRepository(listOf(MagnitProvider()), database.cache()),
+                    CatalogRepository(retailers, database.cache()),
                     SettingsRepository(context),
                     FavoritesRepository(database.favorites()),
                 )
@@ -184,7 +200,7 @@ internal class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Screen { LOADING, CATALOG, FAVORITES, PICKER, PRODUCT, SETTINGS }
+private enum class Screen { LOADING, CATALOG, FAVORITES, PICKER, FAVORITE_STORES, PRODUCT, SETTINGS }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -194,6 +210,8 @@ internal fun SaleApp(model: SaleViewModel, online: Boolean = true, settingsConte
     val catalog by model.catalog.collectAsStateWithLifecycle()
     val categories by model.categories.collectAsStateWithLifecycle()
     val picker by model.picker.collectAsStateWithLifecycle()
+    val pickerRetailer by model.pickerRetailer.collectAsStateWithLifecycle()
+    val favoriteStores by model.favoriteStores.collectAsStateWithLifecycle()
     val detail by model.detail.collectAsStateWithLifecycle()
     val notice by model.notice.collectAsStateWithLifecycle()
     val favorites by model.favorites.collectAsStateWithLifecycle()
@@ -218,6 +236,7 @@ internal fun SaleApp(model: SaleViewModel, online: Boolean = true, settingsConte
             .map { it.product.productId }.toSet()
     }
     var picking by rememberSaveable { mutableStateOf(false) }
+    var showingFavoriteStores by rememberSaveable { mutableStateOf(false) }
     var settings by rememberSaveable { mutableStateOf(false) }
     val hideUnavailable by model.hideUnavailable.collectAsStateWithLifecycle()
     var wasOffline by rememberSaveable { mutableStateOf(false) }
@@ -234,27 +253,37 @@ internal fun SaleApp(model: SaleViewModel, online: Boolean = true, settingsConte
     val screen = when {
         !ready -> Screen.LOADING
         settings -> Screen.SETTINGS
+        showingFavoriteStores -> Screen.FAVORITE_STORES
         picking -> Screen.PICKER
         detail != null -> Screen.PRODUCT
         showFavorites -> Screen.FAVORITES
+        catalogStore == null -> Screen.PICKER
         else -> Screen.CATALOG
     }
     val openPicker = {
         model.closeDetail()
-        model.openPicker()
+        model.closePicker()
         picking = true
+    }
+    val chooseStore: (Store) -> Unit = { store ->
+        model.selectStore(store)
+        showFavorites = false
+        showingFavoriteStores = false
+        picking = false
+        model.closePicker()
     }
     val goBack = {
         when (screen) {
             Screen.SETTINGS -> settings = false
             Screen.PRODUCT -> model.closeDetail()
             Screen.FAVORITES -> showFavorites = false
+            Screen.FAVORITE_STORES -> showingFavoriteStores = false
             Screen.PICKER -> { picking = false; model.closePicker() }
             else -> Unit
         }
     }
 
-    LaunchedEffect(picker.locating, screen, retailer.id) {
+    LaunchedEffect(picker.locating, screen, pickerRetailer?.id) {
         if (picker.locating && screen == Screen.PICKER) {
             val location = currentCoordinates(context)
             if (location != null) model.nearby(location)
@@ -271,7 +300,8 @@ internal fun SaleApp(model: SaleViewModel, online: Boolean = true, settingsConte
     LaunchedEffect(notice) {
         notice?.let { snackbars.showSnackbar(it); model.clearNotice() }
     }
-    val childScreen = screen in listOf(Screen.SETTINGS, Screen.PRODUCT, Screen.PICKER)
+    val childScreen = screen in listOf(Screen.SETTINGS, Screen.PRODUCT, Screen.FAVORITE_STORES) ||
+        (screen == Screen.PICKER && (picking || pickerRetailer != null))
     BackHandler(childScreen || screen == Screen.FAVORITES, goBack)
 
     Scaffold(
@@ -286,10 +316,12 @@ internal fun SaleApp(model: SaleViewModel, online: Boolean = true, settingsConte
             }
         },
         bottomBar = {
-            if (screen == Screen.CATALOG || screen == Screen.FAVORITES) {
+            if (screen == Screen.CATALOG || screen == Screen.FAVORITES ||
+                (screen == Screen.PICKER && !picking && favorites.isNotEmpty())
+            ) {
                 NavigationBar {
-                    NavigationBarItem(selected = screen == Screen.CATALOG, onClick = openCatalogTop,
-                        icon = { CatalogIcon(filled = screen == Screen.CATALOG) }, label = { Text("Каталог") })
+                    NavigationBarItem(selected = screen != Screen.FAVORITES, onClick = openCatalogTop,
+                        icon = { CatalogIcon(filled = screen != Screen.FAVORITES) }, label = { Text("Каталог") })
                     NavigationBarItem(selected = screen == Screen.FAVORITES, onClick = { showFavorites = true },
                         icon = { HeartIcon(filled = screen == Screen.FAVORITES) }, label = { Text("Избранное") })
                 }
@@ -304,17 +336,32 @@ internal fun SaleApp(model: SaleViewModel, online: Boolean = true, settingsConte
                         Screen.PICKER -> "Выбор магазина"
                         Screen.PRODUCT -> "О товаре"
                         Screen.FAVORITES -> "Избранные товары"
+                        Screen.FAVORITE_STORES -> "Избранные магазины"
                         else -> "SaleScope"
                     })
                 },
                 navigationIcon = {
                     if (childScreen) TextButton(onClick = goBack) { Text("Назад") }
+                    else if (screen == Screen.CATALOG) StoreButton(openPicker)
                 },
                 actions = {
-                    if (screen == Screen.PRODUCT || screen == Screen.CATALOG && catalog.query != null) {
-                        TextButton(onClick = openPicker) { Text("Магазин") }
+                    if (screen == Screen.PRODUCT) {
+                        StoreButton(openPicker)
                     }
-                    if (screen == Screen.CATALOG || screen == Screen.FAVORITES) {
+                    if (screen == Screen.CATALOG && catalogStore != null) {
+                        val saved = favoriteStores.any {
+                            it.retailer == catalogStore.retailer && it.code == catalogStore.code
+                        }
+                        IconButton(
+                            onClick = { model.toggleFavoriteStore(catalogStore) },
+                            modifier = Modifier.semantics {
+                                contentDescription = if (saved) "Убрать магазин из избранного" else "Добавить магазин в избранное"
+                            },
+                        ) {
+                            HeartIcon(filled = saved)
+                        }
+                    }
+                    if (screen == Screen.CATALOG || screen == Screen.FAVORITES || (screen == Screen.PICKER && !picking)) {
                         IconButton(onClick = { settings = true }) {
                             Icon(painterResource(R.drawable.ic_settings), contentDescription = "Настройки")
                         }
@@ -364,13 +411,11 @@ internal fun SaleApp(model: SaleViewModel, online: Boolean = true, settingsConte
                     onProduct = model::openFavorite,
                     onFavorite = model::toggleFavorite,
                 )
-                Screen.PICKER -> if (!online && picker.cities.isEmpty() && picker.stores.isEmpty()) {
-                    OfflineScreen(openNetworkSettings)
-                } else StorePicker(
+                Screen.PICKER -> StorePicker(
                     state = picker,
-                    retailer = retailer,
+                    retailer = pickerRetailer,
                     retailers = model.retailers,
-                    onRetailer = model::selectRetailer,
+                    onRetailer = model::pickRetailer,
                     onSearch = model::pickerSearch,
                     onCity = model::chooseCity,
                     onReset = model::resetPicker,
@@ -381,12 +426,11 @@ internal fun SaleApp(model: SaleViewModel, online: Boolean = true, settingsConte
                     },
                     onMore = model::morePicker,
                     onRetry = model::retryPicker,
-                    onStore = { store ->
-                        model.selectStore(store)
-                        showFavorites = false
-                        picking = false
-                        model.closePicker()
-                    },
+                    onStore = chooseStore,
+                    onFavoriteStores = { showingFavoriteStores = true },
+                )
+                Screen.FAVORITE_STORES -> FavoriteStoresScreen(
+                    favoriteStores, model.retailers.associate { it.id to it.name }, chooseStore,
                 )
                 Screen.PRODUCT -> detail?.let { state ->
                     DetailScreen(
@@ -401,6 +445,16 @@ internal fun SaleApp(model: SaleViewModel, online: Boolean = true, settingsConte
                 }
                 Screen.SETTINGS -> settingsContent()
             }
+        }
+    }
+}
+
+@Composable
+private fun StoreButton(onClick: () -> Unit) {
+    TextButton(onClick = onClick) {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            StoreIcon()
+            Text("Магазин")
         }
     }
 }

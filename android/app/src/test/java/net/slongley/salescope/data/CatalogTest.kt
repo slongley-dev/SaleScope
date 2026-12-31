@@ -14,13 +14,13 @@ import net.slongley.salescope.data.provider.magnit.Media
 import net.slongley.salescope.data.provider.magnit.Badge
 import net.slongley.salescope.data.provider.magnit.ProductDto
 import net.slongley.salescope.data.provider.magnit.Promotion
-import net.slongley.salescope.data.provider.magnit.RequestGate
+import net.slongley.salescope.data.provider.RequestGate
 import net.slongley.salescope.data.provider.magnit.StoreFilters
 import net.slongley.salescope.data.provider.magnit.StorePagination
 import net.slongley.salescope.data.provider.magnit.StoreRequest
 import net.slongley.salescope.data.provider.magnit.goodsRequest
 import net.slongley.salescope.data.provider.magnit.magnitApi
-import net.slongley.salescope.data.provider.magnit.retryDelaySeconds
+import net.slongley.salescope.data.provider.retryDelaySeconds
 import net.slongley.salescope.data.provider.magnit.toCategory
 import net.slongley.salescope.data.provider.magnit.toDetails
 import net.slongley.salescope.data.provider.magnit.toPage

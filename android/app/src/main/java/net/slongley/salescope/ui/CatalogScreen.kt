@@ -414,8 +414,8 @@ private fun Skeleton() {
 }
 
 @Composable
-internal fun ProgressRow() {
-    Box(Modifier.fillMaxWidth().padding(18.dp), contentAlignment = Alignment.Center) {
+internal fun ProgressRow(modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().padding(18.dp), contentAlignment = Alignment.Center) {
         CircularProgressIndicator()
     }
 }

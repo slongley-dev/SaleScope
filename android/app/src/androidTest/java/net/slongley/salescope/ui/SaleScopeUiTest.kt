@@ -22,11 +22,14 @@ import net.slongley.salescope.data.UpdatePreferences
 import net.slongley.salescope.update.UpdateState
 import net.slongley.salescope.BuildConfig
 import net.slongley.salescope.data.provider.magnit.MagnitProvider
+import net.slongley.salescope.data.provider.pyaterochka.PyaterochkaProvider
+import net.slongley.salescope.data.provider.pyaterochka.pyaterochkaApi
 import net.slongley.salescope.domain.Availability
 import net.slongley.salescope.domain.Discount
 import net.slongley.salescope.domain.CatalogQuery
 import net.slongley.salescope.domain.Category
 import net.slongley.salescope.domain.City
+import net.slongley.salescope.domain.Coordinates
 import net.slongley.salescope.domain.DetailSection
 import net.slongley.salescope.domain.Product
 import net.slongley.salescope.domain.ProductDetails
@@ -64,17 +67,50 @@ class SaleScopeUiTest {
             var state by remember { mutableStateOf(PickerState(error = "Доступ к геопозиции закрыт")) }
             MaterialTheme {
                 StorePicker(
-                    state, retailer, onSearch = { state = state.copy(term = it, cities = listOf(city)) },
+                    state, retailer, listOf(retailer),
+                    onSearch = { state = state.copy(term = it, cities = listOf(city)) },
                     onCity = { state = PickerState(city = it, stores = listOf(store)) },
-                    onReset = {}, onLocate = {}, onMore = {}, onRetry = {}, onStore = { selected = it },
+                    onReset = { state = PickerState(manual = true) }, onLocate = {}, onMore = {}, onRetry = {},
+                    onStore = { selected = it }, onFavoriteStores = {},
                 )
             }
         }
         compose.onNodeWithText("Доступ к геопозиции закрыт").assertIsDisplayed()
+        compose.onNodeWithText("Поиск по городу").performClick()
         compose.onNodeWithText("Название города").performTextInput("Казань")
         compose.onNodeWithText("Республика Татарстан").performClick()
         compose.onNodeWithText(store.address).performClick()
         compose.runOnIdle { assertEquals(store, selected) }
+    }
+
+    @Test fun pickingPyaterochkaOffersNearbyStoreSelection() {
+        val pyaterochka = PyaterochkaProvider(pyaterochkaApi("https://example.test/api/")).retailer
+        val coordinates = Coordinates(54.7388, 55.9721)
+        val nearbyStore = Store("36TL", null, "Уфа, Пархоменко 123", null, coordinates, pyaterochka.id)
+        var selected: Store? = null
+        compose.setContent {
+            var active by remember { mutableStateOf<net.slongley.salescope.domain.Retailer?>(null) }
+            var state by remember { mutableStateOf(PickerState()) }
+            MaterialTheme {
+                StorePicker(
+                    state, active, listOf(retailer, pyaterochka),
+                    onRetailer = { active = if (it == pyaterochka.id) pyaterochka else retailer },
+                    onSearch = {}, onCity = {}, onReset = {},
+                    onLocate = { state = PickerState(nearby = coordinates, stores = listOf(nearbyStore)) },
+                    onMore = {}, onRetry = {}, onStore = { selected = it }, onFavoriteStores = {},
+                )
+            }
+        }
+        compose.onNodeWithText("Избранные магазины").assertIsDisplayed()
+        compose.onNodeWithText("Поиск по городу").assertDoesNotExist()
+        compose.onNodeWithText("Пятёрочка").performClick()
+        compose.onNodeWithText("Пятёрочка").assertIsSelected()
+        compose.onNodeWithText("Название города").assertDoesNotExist()
+        compose.onNodeWithText("Улица или адрес").assertDoesNotExist()
+        compose.onNodeWithText("Поиск по городу").assertIsDisplayed()
+        compose.onNodeWithText("Поиск по геолокации").performClick()
+        compose.onNodeWithText(nearbyStore.address).performClick()
+        compose.runOnIdle { assertEquals(nearbyStore, selected) }
     }
 
     @Test fun catalogSearchAndCategoryRetainSortWithStockFilterEnabled() {

@@ -85,7 +85,7 @@ internal fun CategorySheet(
                         TextButton(onClick = { path = path.dropLast(1) }) { Text("‹ Категории") }
                     }
                     Text(parent?.name ?: "Категории товаров", style = MaterialTheme.typography.headlineSmall)
-                    FilledTonalButton(onClick = { onSelect(parent?.id) }) {
+                    if (parent?.selectable != false) FilledTonalButton(onClick = { onSelect(parent?.id) }) {
                         Text(if (parent != null) "Все товары раздела" else "Все категории")
                     }
                 }

@@ -35,6 +35,7 @@ import net.slongley.salescope.domain.ThemeMode
 import net.slongley.salescope.domain.mergeProducts
 import net.slongley.salescope.domain.RateLimited
 import net.slongley.salescope.domain.RemoteFailure
+import net.slongley.salescope.domain.Retailer
 import net.slongley.salescope.domain.RetailerId
 
 internal data class CatalogState(
@@ -74,6 +75,7 @@ internal data class PickerState(
     val loading: Boolean = false,
     val next: String? = null,
     val error: String? = null,
+    val manual: Boolean = false,
 )
 
 internal class SaleViewModel(
@@ -98,6 +100,10 @@ internal class SaleViewModel(
     val categories = _categories.asStateFlow()
     private val _picker = MutableStateFlow(PickerState())
     val picker = _picker.asStateFlow()
+    private val _pickerRetailer = MutableStateFlow<Retailer?>(null)
+    val pickerRetailer = _pickerRetailer.asStateFlow()
+    private val _favoriteStores = MutableStateFlow<List<Store>>(emptyList())
+    val favoriteStores = _favoriteStores.asStateFlow()
     private val _detail = MutableStateFlow<DetailState?>(null)
     val detail = _detail.asStateFlow()
     private val _notice = MutableStateFlow<String?>(null)
@@ -111,7 +117,6 @@ internal class SaleViewModel(
     private var pickerJob: Job? = null
     private var detailJob: Job? = null
     private var savedPicker = SavedPicker()
-    private var pickerOpen = false
 
     init {
         viewModelScope.launch {
@@ -119,6 +124,7 @@ internal class SaleViewModel(
                 _theme.value = saved.theme
                 _dynamicColors.value = saved.dynamicColors
                 _hideUnavailable.value = saved.hideUnavailable
+                _favoriteStores.value = saved.favoriteStores
                 val active = retailers.firstOrNull { it.id == saved.retailer } ?: retailers.first()
                 savedPicker = if (active.id == saved.retailer) saved.picker else SavedPicker()
                 val changed = active != _retailer.value
@@ -131,7 +137,6 @@ internal class SaleViewModel(
                     if (store == null) _catalog.value = CatalogState()
                     else openCatalog(CatalogQuery(store, sort = active.sorts.firstOrNull()))
                 }
-                if (changed && pickerOpen) openPicker()
                 _ready.value = true
             }
         }
@@ -146,7 +151,15 @@ internal class SaleViewModel(
 
     fun selectStore(store: Store) {
         viewModelScope.launch {
-            attempt({ _notice.value = "Не удалось сохранить магазин" }) { settings.select(store) }
+            attempt({ _notice.value = "Не удалось сохранить магазин" }) { settings.select(store, activate = true) }
+        }
+    }
+
+    fun toggleFavoriteStore(store: Store) {
+        viewModelScope.launch {
+            attempt({ _notice.value = "Не удалось изменить избранные магазины" }) {
+                settings.toggleFavoriteStore(store)
+            }
         }
     }
 
@@ -295,31 +308,24 @@ internal class SaleViewModel(
         _detail.value = null
     }
 
-    fun openPicker() {
-        pickerOpen = true
-        val active = _retailer.value
-        val saved = savedPicker
-        val city = if (active.citySearch) {
-            saved.city ?: _catalog.value.query?.store?.cityId?.let { City(it, "") }
-        } else null
-        when {
-            active.nearbySearch && saved.nearbyStores.isNotEmpty() -> {
-                pickerJob?.cancel()
-                _picker.value = PickerState(rememberedNearby = saved.nearbyStores, stores = saved.nearbyStores, searched = true)
-            }
-            city != null -> startPicker(PickerState(city = city))
-            else -> resetPicker()
-        }
+    fun pickRetailer(id: RetailerId) {
+        val selected = retailers.firstOrNull { it.id == id } ?: return
+        if (_pickerRetailer.value == selected) return
+        pickerJob?.cancel()
+        _picker.value = PickerState()
+        _pickerRetailer.value = selected
     }
 
     fun closePicker() {
-        pickerOpen = false
-        resetPicker()
+        pickerJob?.cancel()
+        _picker.value = PickerState()
+        _pickerRetailer.value = null
     }
 
     fun resetPicker() {
         pickerJob?.cancel()
-        _picker.value = PickerState()
+        val previousCity = savedPicker.city.takeIf { _pickerRetailer.value?.id == _retailer.value.id }
+        _picker.value = PickerState(cities = listOfNotNull(previousCity), manual = true)
     }
 
     fun pickerSearch(term: String) {
@@ -339,7 +345,7 @@ internal class SaleViewModel(
     }
 
     fun chooseCity(city: City) {
-        val id = _retailer.value.id
+        val id = _pickerRetailer.value?.id ?: return
         viewModelScope.launch { rememberPicker(id, SavedPicker(city = city)) }
         startPicker(PickerState(city = city))
     }
@@ -349,16 +355,19 @@ internal class SaleViewModel(
     }
 
     fun locating() {
-        if (!pickerOpen || !_retailer.value.nearbySearch) return
+        val active = _pickerRetailer.value ?: return
+        if (!active.nearbySearch) return
         pickerJob?.cancel()
-        _picker.update { it.copy(locating = true, loading = false, error = null) }
+        val remembered = savedPicker.nearbyStores.takeIf { active.id == _retailer.value.id }.orEmpty()
+        _picker.value = PickerState(locating = true, rememberedNearby = remembered, stores = remembered)
     }
 
     fun locationFailed(error: String) {
-        _picker.update { it.copy(locating = false, error = error) }
+        pickerJob?.cancel()
+        _picker.update { it.copy(locating = false, loading = false, error = error) }
     }
     fun nearby(coordinates: Coordinates) {
-        if (pickerOpen && _retailer.value.nearbySearch) startPicker(PickerState(nearby = coordinates))
+        if (_pickerRetailer.value?.nearbySearch == true) startPicker(PickerState(nearby = coordinates))
     }
 
     fun retryPicker() {
@@ -376,7 +385,7 @@ internal class SaleViewModel(
     }
 
     private fun startPicker(state: PickerState, next: String? = null, debounce: Boolean = false) {
-        val active = _retailer.value
+        val active = _pickerRetailer.value ?: return
         pickerJob?.cancel()
         _picker.value = state.copy(locating = false, loading = true, searched = true, error = null)
         pickerJob = viewModelScope.launch {

@@ -36,6 +36,7 @@ data class Category(
     val name: String,
     val children: List<Category> = emptyList(),
     val imageUrl: String? = null,
+    val selectable: Boolean = true,
 )
 
 @Serializable

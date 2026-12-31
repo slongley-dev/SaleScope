@@ -169,6 +169,7 @@ internal data class Settings(
     val dynamicColors: Boolean = true,
     val updates: UpdatePreferences = UpdatePreferences(),
     val hideUnavailable: Boolean = false,
+    val favoriteStores: List<Store> = emptyList(),
 )
 
 internal class SettingsRepository(private val data: DataStore<Preferences>) {
@@ -184,6 +185,7 @@ internal class SettingsRepository(private val data: DataStore<Preferences>) {
     private val skippedVersionKey = stringPreferencesKey("update_skipped_version")
     private val oldStoreKey = stringPreferencesKey("store")
     private val oldPickerKey = stringPreferencesKey("store_picker")
+    private val favoriteStoresKey = stringPreferencesKey("favorite_stores")
     private fun storeKey(retailer: RetailerId) = stringPreferencesKey("store:${retailer.value}")
     private fun pickerKey(retailer: RetailerId) = stringPreferencesKey("store_picker:${retailer.value}")
 
@@ -206,6 +208,7 @@ internal class SettingsRepository(private val data: DataStore<Preferences>) {
                 prefs[updateSuccessKey], prefs[skippedVersionKey],
             ),
             hideUnavailable = prefs[hideUnavailableKey] ?: false,
+            favoriteStores = decode<List<Store>>(prefs[favoriteStoresKey]).orEmpty(),
         )
     }
 
@@ -216,8 +219,19 @@ internal class SettingsRepository(private val data: DataStore<Preferences>) {
         data.edit { it[activeKey] = retailer.value }
     }
 
-    suspend fun select(store: Store) {
-        data.edit { it[storeKey(store.retailer)] = json.encodeToString(store) }
+    suspend fun select(store: Store, activate: Boolean = false) {
+        data.edit {
+            it[storeKey(store.retailer)] = json.encodeToString(store)
+            if (activate) it[activeKey] = store.retailer.value
+        }
+    }
+
+    suspend fun toggleFavoriteStore(store: Store) {
+        data.edit { prefs ->
+            val stores = decode<List<Store>>(prefs[favoriteStoresKey]).orEmpty()
+            val others = stores.filterNot { it.retailer == store.retailer && it.code == store.code }
+            prefs[favoriteStoresKey] = json.encodeToString(if (others.size == stores.size) stores + store else others)
+        }
     }
 
     suspend fun rememberPicker(retailer: RetailerId, picker: SavedPicker) {

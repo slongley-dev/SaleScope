@@ -24,6 +24,25 @@ import org.junit.rules.TemporaryFolder
 
 class StorePickerSettingsTest {
     @get:Rule val folder = TemporaryFolder()
+    @Test fun favoriteStoresSurviveReopenAndAreDistinguishedByRetailer() = runBlocking {
+        val file = File(folder.root, "favorite-stores.preferences_pb")
+        val magnit = Store("same-code", null, "Первый адрес", null, retailer = MAGNIT)
+        val other = magnit.copy(address = "Второй адрес", retailer = RetailerId("alternate"))
+        usingSettings(file) { settings ->
+            settings.toggleFavoriteStore(magnit)
+            settings.toggleFavoriteStore(other)
+            settings.select(other, activate = true)
+        }
+        usingSettings(file) { settings ->
+            val saved = settings.settings.first()
+            assertEquals(other.retailer, saved.retailer)
+            assertEquals(other, saved.store)
+            assertEquals(listOf(magnit, other), saved.favoriteStores)
+            settings.toggleFavoriteStore(magnit.copy(address = "Новый адрес"))
+            assertEquals(listOf(other), settings.settings.first().favoriteStores)
+        }
+    }
+
     @Test fun rememberedCityAndNearbyListSurviveReopeningSettings() = runBlocking {
         val file = File(folder.root, "picker.preferences_pb")
         val city = City("city", "Октябрьский", "Республика Башкортостан")

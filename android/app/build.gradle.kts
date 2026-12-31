@@ -1,9 +1,21 @@
+import java.net.URI
+
 plugins {
     id("com.android.application") version "9.5.3"
     id("org.jetbrains.kotlin.plugin.compose") version "2.5.0"
     id("org.jetbrains.kotlin.plugin.serialization") version "2.5.0"
     id("com.google.devtools.ksp") version "2.3.16"
 }
+
+val pyaterochkaApiUrl = providers.gradleProperty("salescope.pyaterochkaApiUrl").orNull
+    ?.trim()?.takeIf { it.isNotEmpty() }?.let { value ->
+        val uri = URI.create(value)
+        require(uri.scheme == "https" && uri.host != null &&
+            uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null) {
+            "salescope.pyaterochkaApiUrl must be an HTTPS base URL without credentials, query, or fragment."
+        }
+        uri.toASCIIString().trimEnd('/') + "/"
+    }.orEmpty()
 
 val releaseSigning = listOf(
     "SALESCOPE_KEYSTORE", "SALESCOPE_STORE_PASSWORD", "SALESCOPE_KEY_ALIAS", "SALESCOPE_KEY_PASSWORD",
@@ -22,9 +34,10 @@ android {
         applicationId = "net.slongley.salescope"
         minSdk = 26
         targetSdk = 36
-        versionCode = 7
-        versionName = "0.1.1"
+        versionCode = 8
+        versionName = "0.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "PYATEROCHKA_API_URL", "\"$pyaterochkaApiUrl\"")
     }
 
     if (releaseSigning.values.none { it.isNullOrBlank() }) {

@@ -71,13 +71,11 @@ class CatalogNavigationUiTest {
         try {
             compose.setContent { MaterialTheme { SaleApp(model, online) {} } }
             compose.waitUntil(20_000) { model.ready.value }
-            compose.onNodeWithText("Нет интернета").assertIsDisplayed()
-            compose.onNodeWithText("Настройки сети").assertIsDisplayed()
-            compose.onNodeWithText("Избранное").performClick()
-            compose.onNodeWithText("Поиск по избранному").assertIsDisplayed()
-            compose.onNodeWithText("Каталог").performClick()
+            compose.onNodeWithText("Избранные магазины").performClick()
+            compose.onNodeWithText("Нет избранных магазинов").assertIsDisplayed()
+            compose.onNodeWithText("Назад").performClick()
             compose.runOnIdle { online = true }
-            compose.onNodeWithText("Выбрать магазин").assertIsDisplayed()
+            compose.onNodeWithText("Магнит").assertIsDisplayed()
             compose.runOnIdle { online = false }
             compose.runOnIdle { model.selectStore(store) }
             compose.waitUntil(20_000) { model.catalog.value.error != null }
@@ -90,11 +88,13 @@ class CatalogNavigationUiTest {
             val updatedAt = requireNotNull(model.catalog.value.updatedAt)
             compose.onNodeWithText("Нет интернета. Данные на ${updateTime(updatedAt)}").assertIsDisplayed()
             compose.runOnIdle { online = true }
+            compose.onNodeWithContentDescription("Добавить магазин в избранное").performClick()
+            compose.waitUntil(20_000) { model.favoriteStores.value == listOf(store) }
             compose.onNodeWithText("Магазин").performClick()
-            compose.waitUntil(20_000) { model.picker.value.stores.size == 1 }
-            compose.onNodeWithText("Магазины в вашем городе").assertIsDisplayed()
+            compose.onNodeWithText("Избранные магазины").performClick()
             compose.onNodeWithText(store.address).assertIsDisplayed()
-            compose.onNodeWithText("Назад").performClick()
+            compose.onNodeWithText(store.address).performClick()
+            compose.onNodeWithContentDescription("Убрать магазин из избранного").assertIsDisplayed()
             compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText(target))
             compose.onNodeWithText(target).performClick()
             compose.onNodeWithText("О товаре").assertIsDisplayed()

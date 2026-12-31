@@ -1,6 +1,7 @@
 package net.slongley.salescope.data.provider.magnit
 
 import java.io.IOException
+import net.slongley.salescope.data.provider.RequestGate
 import net.slongley.salescope.domain.Availability
 import net.slongley.salescope.domain.CatalogQuery
 import net.slongley.salescope.domain.Category

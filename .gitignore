@@ -2,6 +2,10 @@
 /analysis/
 /export-*/
 /stores-bashkortostan.json
+/pyaterochka-integration/CODEX_PROMPT.md
+/pyaterochka-integration/local_provider/cache/
+/pyaterochka-integration/sp_challenge.js
+/pyaterochka-integration/sp_checkjs.js
 *.apk
 *.apk.*
 *.apks
@@ -28,6 +32,7 @@ __pycache__/
 *.bak
 
 # Ключи и секреты
+/pyaterochka-integration/sp_cookies.txt
 .env
 .env.*
 *.jks
